@@ -1,0 +1,114 @@
+from ipaddress import ip_network
+
+from dn42_geoip.db import Inetnum
+from dn42_geoip.resolve import (
+    GeofeedRow,
+    country_rows,
+    filter_rows,
+    geofeed_url,
+    merge,
+    parse_geofeed,
+)
+
+
+def inetnum(
+    prefix: str,
+    country: list[str] | None = None,
+    geofeed: list[str] | None = None,
+    remarks: list[str] | None = None,
+) -> Inetnum:
+    return Inetnum(ip_network(prefix), prefix, country or [], geofeed or [], remarks or [])
+
+
+def row(prefix: str, country: str = "TW") -> GeofeedRow:
+    return GeofeedRow(ip_network(prefix), country)
+
+
+def test_geofeed_url_prefers_attribute() -> None:
+    n = inetnum(
+        "172.20.0.0/27",
+        geofeed=["https://a.dn42/geofeed.csv"],
+        remarks=["Geofeed https://b.example/geofeed.csv"],
+    )
+    assert geofeed_url(n) == "https://a.dn42/geofeed.csv"
+
+
+def test_geofeed_url_from_remarks() -> None:
+    n = inetnum(
+        "172.20.0.0/27",
+        remarks=["hello", "Geofeed OVER IANA URL https://b.example/geofeed.csv"],
+    )
+    assert geofeed_url(n) == "https://b.example/geofeed.csv"
+
+
+def test_geofeed_url_missing() -> None:
+    assert geofeed_url(inetnum("172.20.0.0/27", remarks=["Geofeed soon"])) is None
+
+
+def test_parse_geofeed() -> None:
+    text = (
+        "﻿# comment\n"
+        "\n"
+        "172.20.0.0/28,tw,tw-tpe,Taipei,\n"
+        "fd00::/48,JP\n"
+        '172.20.0.16/28,US,US-CA,"San Jose, CA",95131\n'
+        "172.20.0.33/28,TW,,,\n"
+        "172.20.0.48/28,Taiwan,,,\n"
+        "172.20.0.64/28,TW,Taipei,,\n"
+    )
+    rows, errors = parse_geofeed(text)
+    assert rows == [
+        GeofeedRow(ip_network("172.20.0.0/28"), "TW", "TW-TPE", "Taipei"),
+        GeofeedRow(ip_network("fd00::/48"), "JP"),
+        GeofeedRow(ip_network("172.20.0.16/28"), "US", "US-CA", "San Jose, CA", "95131"),
+    ]
+    assert [(e.line, e.reason) for e in errors] == [
+        (6, "invalid prefix"),
+        (7, "invalid country"),
+        (8, "invalid region"),
+    ]
+
+
+def test_filter_rows_drops_out_of_scope() -> None:
+    rows = [row("172.20.0.0/28"), row("172.21.0.0/28"), row("172.20.0.0/24"), row("fd00::/48")]
+    kept = filter_rows(ip_network("172.20.0.0/26"), rows, [])
+    assert kept == [row("172.20.0.0/28")]
+
+
+def test_filter_rows_defers_to_more_specific_geofeed() -> None:
+    owner = ip_network("172.20.0.0/24")
+    child = ip_network("172.20.0.64/27")
+    rows = [
+        row("172.20.0.0/24"),
+        row("172.20.0.64/27"),
+        row("172.20.0.64/28"),
+        row("172.20.0.128/27"),
+    ]
+    kept = filter_rows(owner, rows, [owner, child, ip_network("fd00::/48")])
+    assert kept == [row("172.20.0.0/24"), row("172.20.0.128/27")]
+
+
+def test_country_rows() -> None:
+    nets = [
+        inetnum("172.20.0.0/27", country=["tw"]),
+        inetnum("172.20.0.32/27", country=["TW"], geofeed=["https://a.dn42/geofeed.csv"]),
+        inetnum("172.20.0.64/27", country=["CN", "US"]),
+        inetnum("172.20.0.96/27"),
+        inetnum("172.20.0.128/27", country=["Taiwan"]),
+    ]
+    assert country_rows(nets) == [row("172.20.0.0/27")]
+
+
+def test_merge_country_overrides_same_prefix() -> None:
+    geofeed = [
+        row("172.20.0.0/24", "TW"),
+        row("172.20.0.64/27", "TW"),
+        row("172.20.0.64/27", "JP"),
+        row("fd00::/48", "JP"),
+    ]
+    country = [row("172.20.0.64/27", "US")]
+    assert merge(geofeed, country) == [
+        row("172.20.0.0/24", "TW"),
+        row("172.20.0.64/27", "US"),
+        row("fd00::/48", "JP"),
+    ]
