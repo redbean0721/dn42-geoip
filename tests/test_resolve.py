@@ -47,7 +47,7 @@ def test_geofeed_url_missing() -> None:
 
 def test_parse_geofeed() -> None:
     text = (
-        "﻿# comment\n"
+        "\ufeff# comment\n"
         "\n"
         "172.20.0.0/28,tw,tw-tpe,Taipei,\n"
         "fd00::/48,JP\n"
@@ -111,4 +111,33 @@ def test_merge_country_overrides_same_prefix() -> None:
         row("172.20.0.0/24", "TW"),
         row("172.20.0.64/27", "US"),
         row("fd00::/48", "JP"),
+    ]
+
+
+def test_parse_geofeed_inline_comment() -> None:
+    rows, errors = parse_geofeed("172.20.0.0/28,TW,TW-TPE,Taipei, # office\n# 172.20.0.16/28,JP\n")
+    assert rows == [GeofeedRow(ip_network("172.20.0.0/28"), "TW", "TW-TPE", "Taipei")]
+    assert errors == []
+
+
+def test_parse_geofeed_field_count() -> None:
+    rows, errors = parse_geofeed(
+        "172.20.0.0/28\n172.20.0.16/28,JP,JP-13,Tokyo,100-0001,extra,more\n"
+    )
+    assert rows == [
+        GeofeedRow(ip_network("172.20.0.0/28"), ""),
+        GeofeedRow(ip_network("172.20.0.16/28"), "JP", "JP-13", "Tokyo", "100-0001"),
+    ]
+    assert errors == []
+
+
+def test_parse_geofeed_drops_all_duplicates() -> None:
+    text = "172.20.0.1,TW\nfd00:0::/48,JP\n172.20.0.1/32,JP\n172.20.0.16/28,TW\nfd00::/48,US\n"
+    rows, errors = parse_geofeed(text)
+    assert rows == [row("172.20.0.16/28")]
+    assert [(e.line, e.reason) for e in errors] == [
+        (1, "duplicate prefix"),
+        (2, "duplicate prefix"),
+        (3, "duplicate prefix"),
+        (5, "duplicate prefix"),
     ]

@@ -1,5 +1,6 @@
 import csv
 import re
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from ipaddress import IPv4Network, IPv6Network, ip_network
@@ -41,13 +42,13 @@ def geofeed_url(inetnum: Inetnum) -> str | None:
 
 
 def parse_geofeed(text: str) -> tuple[list[GeofeedRow], list[ParseError]]:
-    rows: list[GeofeedRow] = []
+    parsed: list[tuple[int, str, GeofeedRow]] = []
     errors: list[ParseError] = []
-    for number, line in enumerate(text.removeprefix("﻿").splitlines(), start=1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
+    for number, line in enumerate(text.removeprefix("\ufeff").splitlines(), start=1):
+        content = line.split("#", 1)[0].strip()
+        if not content:
             continue
-        fields = [f.strip() for f in next(csv.reader([stripped]))]
+        fields = [f.strip() for f in next(csv.reader([content]))]
         fields += [""] * (5 - len(fields))
         prefix_text, country, region, city, postal_code = fields[:5]
         try:
@@ -63,7 +64,16 @@ def parse_geofeed(text: str) -> tuple[list[GeofeedRow], list[ParseError]]:
         if region and not _REGION.fullmatch(region):
             errors.append(ParseError(number, line, "invalid region"))
             continue
-        rows.append(GeofeedRow(prefix, country, region, city, postal_code))
+        parsed.append((number, line, GeofeedRow(prefix, country, region, city, postal_code)))
+
+    counts = Counter(row.prefix for _, _, row in parsed)
+    rows = []
+    for number, line, row in parsed:
+        if counts[row.prefix] > 1:
+            errors.append(ParseError(number, line, "duplicate prefix"))
+        else:
+            rows.append(row)
+    errors.sort(key=lambda e: e.line)
     return rows, errors
 
 
