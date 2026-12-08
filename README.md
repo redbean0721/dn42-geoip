@@ -70,7 +70,7 @@ uv run python -m dn42_geoip -o geofeed.csv      # -v 逐行列出格式錯誤
 | job | 內容 | 觸發 |
 |---|---|---|
 | `test` | ruff、mypy、pytest | 每次 push |
-| `generate` | 產生 `geofeed.csv`，存成 artifact（保留 30 天） | `main` 上的排程或手動 Run pipeline |
+| `generate` | 產生 `geofeed.csv`，存成 artifact（保留 30 天） | 每日 03:00（Asia/Taipei）排程，或在 `main` 上手動 Run pipeline |
 
 `generate` 需要能連到資料庫和 dn42 的 runner，以及 protected + masked 的 CI 變數 `PGPASSWORD`。
 
