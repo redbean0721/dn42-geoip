@@ -1,93 +1,83 @@
 # dn42-geoip
 
+從 dn42 registry 產生 GeoFeed 資料。除了 inetnum / inet6num 的 `country:`，也會抓取各網段 `geofeed:` 指向的 CSV，取得 region、city 和更細的子網段。
 
+## 輸出
 
-## Getting started
+| 檔案 | 規範 | 欄位 |
+|---|---|---|
+| `geofeed.csv` | [RFC 8805](https://www.rfc-editor.org/rfc/rfc8805) | `ip_prefix, alpha2code, region, city, postal_code` |
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+- v4 和 v6 寫在同一個檔案，依網段排序，換行用 CRLF。
+- 開頭兩行註解記錄產生時間，以及 registry 的 commit 和同步時間。
+- `postal_code` 一律留空（RFC 8805 已將它列為 deprecated）。
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## 流程
 
-## Add your files
+```mermaid
+flowchart TD
+    DB["<b>registry</b><br/>dn42-autopeer 同步的 PostgreSQL<br/>inetnum / inet6num"]
+    URL["<b>geofeed URL</b><br/>geofeed: 或 remarks: Geofeed"]
+    FETCH["<b>抓取</b><br/>.dn42 只信任 dn42 root CA<br/>每個 URL 只抓一次"]
+    PARSE["<b>解析</b><br/>RFC 8805<br/>丟棄格式錯誤與重複的行"]
+    FILTER["<b>過濾</b><br/>RFC 9632<br/>丟棄 inetnum 範圍外的行<br/>更具體的 inetnum 優先"]
+    COUNTRY["<b>country:</b><br/>沒有 geofeed 或抓不到<br/>只有一個值才使用"]
+    MERGE["<b>合併</b><br/>同網段以 country: 為準"]
+    OUT["<b>geofeed.csv</b>"]
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
+    DB --> URL --> FETCH --> PARSE --> FILTER --> MERGE
+    DB --> COUNTRY --> MERGE
+    MERGE --> OUT
 ```
-cd existing_repo
-git remote add origin https://git.redbean0721.com/redbean0721/dn42-geoip.git
-git branch -M main
-git push -uf origin main
+
+## 規則
+
+每個網段依序使用：
+
+1. **geofeed**：`geofeed:` 屬性；沒有的話，取 `remarks:` 裡開頭是 `Geofeed` 那一行的第一個 URL。
+2. **`country:`**：geofeed 沒有或抓不到時使用。有多個值的網段（多半是 anycast）不輸出。
+3. 都沒有就不輸出。
+
+依 [RFC 9632](https://www.rfc-editor.org/rfc/rfc9632)：
+
+- geofeed 裡不在引用它的 inetnum 範圍內的行一律丟棄，避免有人替別人的網段宣告位置。
+- 落在另一個更具體、而且有自己 geofeed 的 inetnum 裡的行，以那個 inetnum 為準。
+
+依 RFC 8805 解析：
+
+- 少於 5 欄時，缺的當作空白；多於 5 欄時，只讀前 5 欄。`#` 到行尾是註解。
+- 網段格式錯誤（包括帶主機位元）、國家不是兩個英文字母、region 不是 ISO 3166-2 格式的行，都會丟棄。
+- 同一份 geofeed 裡重複出現的網段，所有重複的行都丟棄。
+
+## 抓取
+
+- `.dn42` 主機只信任 [dn42 root CA](https://dn42.eu/services/ca/Certificate-Authority)（`dn42_geoip/dn42-root-ca.crt`，SHA-256 `7C:16:2C:DA:…:62:D3:E7`，由測試檢查），其他主機用系統 CA。不跳過憑證驗證。
+- 轉址最多 3 次，每次依新的主機重新選擇 CA。
+- 連線逾時 10 秒，每個 URL 最多 30 秒，上限 1 MiB，必須是 UTF-8。
+- 抓到的 geofeed 不到一半時，回傳錯誤碼 1，不輸出檔案。
+
+## 執行
+
+```sh
+uv sync
+uv run python -m dn42_geoip -o geofeed.csv      # -v 逐行列出格式錯誤
 ```
 
-## Integrate with your tools
+資料庫連線用 `DATABASE_URL`（環境變數或 `.env`）；留空時使用 libpq 的 `PGHOST`、`PGUSER`、`PGPASSWORD` 等環境變數。只需要 `registry` schema 的唯讀權限，程式會檢查 `registry.meta.schema_version`。表結構見 [dn42-autopeer](https://github.com/redbean0721/dn42-autopeer) 的 `registry-sync/README.md`。
 
-* [Set up project integrations](https://git.redbean0721.com/redbean0721/dn42-geoip/-/settings/integrations)
+## CI
 
-## Collaborate with your team
+| job | 內容 | 觸發 |
+|---|---|---|
+| `test` | ruff、mypy、pytest | 每次 push |
+| `generate` | 產生 `geofeed.csv`，存成 artifact（保留 30 天） | `main` 上的排程或手動 Run pipeline |
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+`generate` 需要能連到資料庫和 dn42 的 runner，以及 protected + masked 的 CI 變數 `PGPASSWORD`。
 
-## Test and Deploy
+## 開發
 
-Use the built-in continuous integration in GitLab.
+```sh
+uv run ruff check . && uv run ruff format --check . && uv run mypy . && uv run pytest
+```
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+測試不需要資料庫或網路。
