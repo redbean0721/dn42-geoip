@@ -1,7 +1,7 @@
 import csv
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from dataclasses import dataclass
 from ipaddress import IPv4Network, IPv6Network, ip_network
 
@@ -96,10 +96,10 @@ def filter_rows(
     ]
 
 
-def country_rows(inetnums: Iterable[Inetnum]) -> list[GeofeedRow]:
+def country_rows(inetnums: Iterable[Inetnum], fetched: Container[str]) -> list[GeofeedRow]:
     rows = []
     for inetnum in inetnums:
-        if geofeed_url(inetnum) is not None or len(inetnum.country) != 1:
+        if geofeed_url(inetnum) in fetched or len(inetnum.country) != 1:
             continue
         country = inetnum.country[0].strip().upper()
         if _COUNTRY.fullmatch(country):

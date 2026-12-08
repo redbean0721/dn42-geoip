@@ -31,7 +31,12 @@ class Inetnum:
 
 
 def connect(conninfo: str) -> psycopg.Connection[Any]:
-    return psycopg.connect(conninfo, connect_timeout=10, application_name="dn42-geoip")
+    return psycopg.connect(
+        conninfo,
+        connect_timeout=10,
+        application_name="dn42-geoip",
+        options="-c statement_timeout=60s",
+    )
 
 
 def read_meta(conn: psycopg.Connection[Any]) -> RegistryMeta:

@@ -95,8 +95,12 @@ def test_country_rows() -> None:
         inetnum("172.20.0.64/27", country=["CN", "US"]),
         inetnum("172.20.0.96/27"),
         inetnum("172.20.0.128/27", country=["Taiwan"]),
+        inetnum("172.20.0.160/27", country=["JP"], geofeed=["https://down.dn42/geofeed.csv"]),
     ]
-    assert country_rows(nets) == [row("172.20.0.0/27")]
+    assert country_rows(nets, {"https://a.dn42/geofeed.csv"}) == [
+        row("172.20.0.0/27"),
+        row("172.20.0.160/27", "JP"),
+    ]
 
 
 def test_merge_country_overrides_same_prefix() -> None:
