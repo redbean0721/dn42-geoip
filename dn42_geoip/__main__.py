@@ -2,9 +2,11 @@ import argparse
 import asyncio
 import logging
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .build import build
+from .cache import load_feeds, save_feeds, with_previous
 from .config import Settings
 from .db import connect, read_inetnums, read_meta
 from .fetch import fetch_all
@@ -20,6 +22,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="dn42_geoip")
     parser.add_argument("-o", "--output", type=Path, help="write here instead of stdout")
     parser.add_argument("-v", "--verbose", action="store_true", help="log every parse error")
+    parser.add_argument(
+        "--previous-feeds", type=Path, help="reuse geofeeds from here when a fetch fails"
+    )
+    parser.add_argument("--feeds-out", type=Path, help="save fetched geofeeds here")
     args = parser.parse_args()
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
@@ -38,11 +44,16 @@ def main() -> None:
 
     urls = {url for n in inetnums if (url := geofeed_url(n)) is not None}
     results = asyncio.run(fetch_all(urls))
-    result = build(inetnums, results)
+    previous = load_feeds(args.previous_feeds) if args.previous_feeds else {}
+    used, cache, stale = with_previous(results, previous, datetime.now(UTC))
+    result = build(inetnums, used)
 
     for feed in result.feeds:
-        if feed.error:
-            log.warning("%s: %s", feed.url, feed.error)
+        fetch_error = results[feed.url].error
+        if feed.url in stale:
+            log.warning("%s: %s, using copy from %s", feed.url, fetch_error, stale[feed.url])
+        elif fetch_error:
+            log.warning("%s: %s", feed.url, fetch_error)
             continue
         if feed.parse_errors or feed.used < feed.rows:
             log.warning(
@@ -55,9 +66,15 @@ def main() -> None:
         for error in feed.parse_errors:
             log.debug("%s:%d %s: %s", feed.url, error.line, error.reason, error.text)
 
-    fetched = sum(1 for f in result.feeds if not f.error)
-    log.info("%d/%d geofeeds fetched, %d entries", fetched, len(result.feeds), len(result.rows))
-    if fetched < len(result.feeds) * MIN_FETCHED_RATIO:
+    fetched = sum(1 for r in results.values() if r.text is not None)
+    log.info(
+        "%d/%d geofeeds fetched, %d reused, %d entries",
+        fetched,
+        len(results),
+        len(stale),
+        len(result.rows),
+    )
+    if fetched < len(results) * MIN_FETCHED_RATIO:
         log.error(
             "fewer than %d%% of geofeeds fetched, not writing output", MIN_FETCHED_RATIO * 100
         )
@@ -68,6 +85,8 @@ def main() -> None:
             write_geofeed(out, result.rows, meta)
     else:
         write_geofeed(sys.stdout, result.rows, meta)
+    if args.feeds_out:
+        save_feeds(args.feeds_out, cache)
 
 
 if __name__ == "__main__":

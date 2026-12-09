@@ -30,8 +30,10 @@ generate:
     PGSSLMODE: require
   script:
     - uv sync --locked --no-dev
-    - uv run --no-sync python -m dn42_geoip -o geofeed.csv
+    - uv run --no-sync python ci/download_previous.py feeds.json
+    - uv run --no-sync python -m dn42_geoip -o geofeed.csv --previous-feeds feeds.json --feeds-out feeds.json
   artifacts:
     paths:
       - geofeed.csv
+      - feeds.json
     expire_in: 30 days

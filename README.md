@@ -21,11 +21,13 @@ flowchart TD
     FETCH["<b>抓取</b><br/>.dn42 只信任 dn42 root CA<br/>每個 URL 只抓一次"]
     PARSE["<b>解析</b><br/>RFC 8805<br/>丟棄格式錯誤與重複的行"]
     FILTER["<b>過濾</b><br/>RFC 9632<br/>丟棄 inetnum 範圍外的行<br/>更具體的 inetnum 優先"]
+    PREV["<b>上次的 feeds.json</b><br/>抓不到時沿用<br/>最多 7 天"]
     COUNTRY["<b>country:</b><br/>沒有 geofeed 或抓不到<br/>只有一個值才使用"]
     MERGE["<b>合併</b><br/>同網段以 country: 為準"]
     OUT["<b>geofeed.csv</b>"]
 
     DB --> URL --> FETCH --> PARSE --> FILTER --> MERGE
+    PREV --> PARSE
     DB --> COUNTRY --> MERGE
     MERGE --> OUT
 ```
@@ -35,8 +37,9 @@ flowchart TD
 每個網段依序使用：
 
 1. **geofeed**：`geofeed:` 屬性；沒有的話，取 `remarks:` 裡開頭是 `Geofeed` 那一行的第一個 URL。
-2. **`country:`**：geofeed 沒有或抓不到時使用。有多個值的網段（多半是 anycast）不輸出。
-3. 都沒有就不輸出。
+2. **上次抓到的 geofeed**：這次抓不到時，沿用上次成功抓到的內容，最多 7 天。仍然會依目前的 inetnum 重新過濾。
+3. **`country:`**：沒有 geofeed，或抓不到也沒有可用的舊資料時使用。有多個值的網段（多半是 anycast）不輸出。
+4. 都沒有就不輸出。
 
 依 [RFC 9632](https://www.rfc-editor.org/rfc/rfc9632)：
 
@@ -54,7 +57,8 @@ flowchart TD
 - `.dn42` 主機只信任 [dn42 root CA](https://dn42.eu/services/ca/Certificate-Authority)（`dn42_geoip/dn42-root-ca.crt`，SHA-256 `7C:16:2C:DA:…:62:D3:E7`，由測試檢查），其他主機用系統 CA。不跳過憑證驗證。
 - 轉址最多 3 次，每次依新的主機重新選擇 CA。
 - 連線逾時 10 秒，每個 URL 最多 30 秒，上限 1 MiB，必須是 UTF-8。
-- 抓到的 geofeed 不到一半時，回傳錯誤碼 1，不輸出檔案。
+- 這次實際抓到的 geofeed 不到一半時，回傳錯誤碼 1，不輸出檔案。沿用的舊資料不算在內。
+- `--feeds-out` 會把抓到的原始內容和抓取時間存成 JSON，下次用 `--previous-feeds` 讀回來。
 
 ## 執行
 
@@ -70,9 +74,9 @@ uv run python -m dn42_geoip -o geofeed.csv      # -v 逐行列出格式錯誤
 | job | 內容 | 觸發 |
 |---|---|---|
 | `test` | ruff、mypy、pytest | 每次 push |
-| `generate` | 產生 `geofeed.csv`，存成 artifact（保留 30 天） | 每日 03:00（Asia/Taipei）排程，或在 `main` 上手動 Run pipeline |
+| `generate` | 產生 `geofeed.csv` 和 `feeds.json`，存成 artifact（保留 30 天） | 每日 03:00（Asia/Taipei）排程，或在 `main` 上手動 Run pipeline |
 
-`generate` 需要能連到資料庫和 dn42 的 runner，以及 protected + masked 的 CI 變數 `PGPASSWORD`。
+`generate` 開始時會用 `CI_JOB_TOKEN` 下載上一次成功的 `feeds.json`（`ci/download_previous.py`），下載失敗就當作沒有舊資料。它需要能連到資料庫和 dn42 的 runner，以及 protected + masked 的 CI 變數 `PGPASSWORD`。
 
 ## 開發
 
