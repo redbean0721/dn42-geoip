@@ -40,7 +40,12 @@ def test_write_nexttrace() -> None:
     ]
     out = io.StringIO(newline="")
     write_nexttrace(out, rows, meta)
-    assert out.getvalue().split("\r\n")[2:] == [
+    lines = out.getvalue().split("\r\n")
+    assert all(len(line.split(",")) == 6 for line in lines[:-1])
+    assert lines[0].startswith("# dn42 geofeed, generated ")
+    assert lines[0].endswith(",,,,")
+    assert lines[1:] == [
+        "# registry commit abc123, synced 2026-12-01 00:00:00+00:00,,,,",
         "172.20.0.0/28,TW,TW-TPE,Taipei,4242420001;4242420002,A-MNT;B-MNT",
         "fd00::/48,JP,,,,",
         "",

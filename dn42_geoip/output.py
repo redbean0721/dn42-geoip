@@ -8,9 +8,10 @@ from .nexttrace import NextTraceRow
 from .resolve import GeofeedRow
 
 
-def _header(out: TextIO, meta: RegistryMeta) -> None:
-    out.write(f"# dn42 geofeed, generated {datetime.now(UTC).isoformat(timespec='seconds')}\r\n")
-    out.write(f"# registry commit {meta.commit}, synced {meta.synced_at}\r\n")
+def _header(out: TextIO, meta: RegistryMeta, padding: str = "") -> None:
+    generated = datetime.now(UTC).isoformat(timespec="seconds")
+    out.write(f"# dn42 geofeed, generated {generated}{padding}\r\n")
+    out.write(f"# registry commit {meta.commit}, synced {meta.synced_at}{padding}\r\n")
 
 
 def write_geofeed(out: TextIO, rows: Iterable[GeofeedRow], meta: RegistryMeta) -> None:
@@ -21,7 +22,7 @@ def write_geofeed(out: TextIO, rows: Iterable[GeofeedRow], meta: RegistryMeta) -
 
 
 def write_nexttrace(out: TextIO, rows: Iterable[NextTraceRow], meta: RegistryMeta) -> None:
-    _header(out, meta)
+    _header(out, meta, ",,,,")
     writer = csv.writer(out, lineterminator="\r\n")
     for row in rows:
         geo = row.geo

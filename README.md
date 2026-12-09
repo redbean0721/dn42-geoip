@@ -12,7 +12,7 @@
 - v4 和 v6 寫在同一個檔案，依網段排序，換行用 CRLF。
 - 開頭兩行註解記錄產生時間，以及 registry 的 commit 和同步時間。
 - `postal_code` 一律留空（RFC 8805 已將它列為 deprecated）。
-- `geofeed_nt.csv` 的每一行對應 `geofeed.csv` 的一行。`asn` 是涵蓋該網段最具體的 route 物件的 origin，只寫數字（NextTrace 顯示時會自己加上 `AS`），有多個時用 `;` 分隔；沒有 route 涵蓋時留空。`mnt_by` 是涵蓋該網段最具體的 inetnum 的 `mnt-by`，多個時用 `;` 分隔。
+- `geofeed_nt.csv` 的每一行對應 `geofeed.csv` 的一行。開頭兩行註解跟 `geofeed.csv` 相同，但在後面補逗號湊滿 6 欄，因為 NextTrace 的解析器不會忽略註解。`asn` 是涵蓋該網段最具體的 route 物件的 origin，只寫數字（NextTrace 顯示時會自己加上 `AS`），有多個時用 `;` 分隔；沒有 route 涵蓋時留空。`mnt_by` 是涵蓋該網段最具體的 inetnum 的 `mnt-by`，多個時用 `;` 分隔。
 
 ## 流程
 
