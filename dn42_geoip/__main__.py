@@ -8,9 +8,10 @@ from pathlib import Path
 from .build import build
 from .cache import load_feeds, save_feeds, with_previous
 from .config import Settings
-from .db import connect, read_inetnums, read_meta
+from .db import connect, read_inetnums, read_meta, read_routes
 from .fetch import fetch_all
-from .output import write_geofeed
+from .nexttrace import nexttrace_rows
+from .output import write_geofeed, write_nexttrace
 from .resolve import geofeed_url
 
 log = logging.getLogger("dn42_geoip")
@@ -26,6 +27,7 @@ def main() -> None:
         "--previous-feeds", type=Path, help="reuse geofeeds from here when a fetch fails"
     )
     parser.add_argument("--feeds-out", type=Path, help="save fetched geofeeds here")
+    parser.add_argument("--nt-output", type=Path, help="also write NextTrace format here")
     args = parser.parse_args()
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
@@ -38,6 +40,7 @@ def main() -> None:
     with connect(settings.database_url.get_secret_value()) as conn:
         meta = read_meta(conn)
         inetnums = read_inetnums(conn)
+        routes = read_routes(conn)
     log.info(
         "registry commit %s, synced %s, %d inetnums", meta.commit, meta.synced_at, len(inetnums)
     )
@@ -85,6 +88,9 @@ def main() -> None:
             write_geofeed(out, result.rows, meta)
     else:
         write_geofeed(sys.stdout, result.rows, meta)
+    if args.nt_output:
+        with args.nt_output.open("w", encoding="utf-8", newline="") as out:
+            write_nexttrace(out, nexttrace_rows(result.rows, inetnums, routes), meta)
     if args.feeds_out:
         save_feeds(args.feeds_out, cache)
 

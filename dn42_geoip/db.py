@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from ipaddress import IPv4Network, IPv6Network
 from typing import Any
@@ -28,6 +28,7 @@ class Inetnum:
     country: list[str]
     geofeed: list[str]
     remarks: list[str]
+    mnt_by: list[str] = field(default_factory=list)
 
 
 def connect(conninfo: str) -> psycopg.Connection[Any]:
@@ -60,10 +61,22 @@ def read_inetnums(conn: psycopg.Connection[Any]) -> list[Inetnum]:
                i.key,
                coalesce(o.attrs -> 'country', '[]'),
                coalesce(o.attrs -> 'geofeed', '[]'),
-               coalesce(o.attrs -> 'remarks', '[]')
+               coalesce(o.attrs -> 'remarks', '[]'),
+               coalesce(o.attrs -> 'mnt-by', '[]')
         FROM registry.inetnum i
         JOIN registry.object o ON o.type = i.type AND o.key = i.key
         ORDER BY i.prefix
         """
     ).fetchall()
     return [Inetnum(*row) for row in rows]
+
+
+def read_routes(conn: psycopg.Connection[Any]) -> dict[IPv4Network | IPv6Network, list[int]]:
+    rows = conn.execute(
+        """
+        SELECT prefix, array_agg(DISTINCT origin ORDER BY origin)
+        FROM registry.route
+        GROUP BY prefix
+        """
+    ).fetchall()
+    return {prefix: origins for prefix, origins in rows}

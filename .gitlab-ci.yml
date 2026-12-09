@@ -31,9 +31,10 @@ generate:
   script:
     - uv sync --locked --no-dev
     - uv run --no-sync python ci/download_previous.py feeds.json
-    - uv run --no-sync python -m dn42_geoip -o geofeed.csv --previous-feeds feeds.json --feeds-out feeds.json
+    - uv run --no-sync python -m dn42_geoip -o geofeed.csv --nt-output geofeed_nt.csv --previous-feeds feeds.json --feeds-out feeds.json
   artifacts:
     paths:
       - geofeed.csv
+      - geofeed_nt.csv
       - feeds.json
     expire_in: 30 days

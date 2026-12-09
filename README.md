@@ -7,10 +7,12 @@
 | 檔案 | 規範 | 欄位 |
 |---|---|---|
 | `geofeed.csv` | [RFC 8805](https://www.rfc-editor.org/rfc/rfc8805) | `ip_prefix, alpha2code, region, city, postal_code` |
+| `geofeed_nt.csv` | [NextTrace](https://github.com/nxtrace/NTrace-core) DN42 模式 | `ip_prefix, alpha2code, region, city, asn, mnt_by` |
 
 - v4 和 v6 寫在同一個檔案，依網段排序，換行用 CRLF。
 - 開頭兩行註解記錄產生時間，以及 registry 的 commit 和同步時間。
 - `postal_code` 一律留空（RFC 8805 已將它列為 deprecated）。
+- `geofeed_nt.csv` 的每一行對應 `geofeed.csv` 的一行。`asn` 是涵蓋該網段最具體的 route 物件的 origin，只寫數字（NextTrace 顯示時會自己加上 `AS`），有多個時用 `;` 分隔；沒有 route 涵蓋時留空。`mnt_by` 是涵蓋該網段最具體的 inetnum 的 `mnt-by`，多個時用 `;` 分隔。
 
 ## 流程
 
@@ -25,11 +27,13 @@ flowchart TD
     COUNTRY["<b>country:</b><br/>沒有 geofeed 或抓不到<br/>只有一個值才使用"]
     MERGE["<b>合併</b><br/>同網段以 country: 為準"]
     OUT["<b>geofeed.csv</b>"]
+    NT["<b>geofeed_nt.csv</b><br/>加上 route 的 origin<br/>和 inetnum 的 mnt-by"]
 
     DB --> URL --> FETCH --> PARSE --> FILTER --> MERGE
     PREV --> PARSE
     DB --> COUNTRY --> MERGE
     MERGE --> OUT
+    MERGE --> NT
 ```
 
 ## 規則
@@ -64,7 +68,7 @@ flowchart TD
 
 ```sh
 uv sync
-uv run python -m dn42_geoip -o geofeed.csv      # -v 逐行列出格式錯誤
+uv run python -m dn42_geoip -o geofeed.csv --nt-output geofeed_nt.csv   # -v 逐行列出格式錯誤
 ```
 
 資料庫連線用 `DATABASE_URL`（環境變數或 `.env`）；留空時使用 libpq 的 `PGHOST`、`PGUSER`、`PGPASSWORD` 等環境變數。只需要 `registry` schema 的唯讀權限，程式會檢查 `registry.meta.schema_version`。表結構見 [dn42-autopeer](https://github.com/redbean0721/dn42-autopeer) 的 `registry-sync/README.md`。
@@ -74,7 +78,7 @@ uv run python -m dn42_geoip -o geofeed.csv      # -v 逐行列出格式錯誤
 | job | 內容 | 觸發 |
 |---|---|---|
 | `test` | ruff、mypy、pytest | 每次 push |
-| `generate` | 產生 `geofeed.csv` 和 `feeds.json`，存成 artifact（保留 30 天） | 每日 03:00（Asia/Taipei）排程，或在 `main` 上手動 Run pipeline |
+| `generate` | 產生 `geofeed.csv`、`geofeed_nt.csv` 和 `feeds.json`，存成 artifact（保留 30 天） | 每日 03:00（Asia/Taipei）排程，或在 `main` 上手動 Run pipeline |
 
 `generate` 開始時會用 `CI_JOB_TOKEN` 下載上一次成功的 `feeds.json`（`ci/download_previous.py`），下載失敗就當作沒有舊資料。它需要能連到資料庫和 dn42 的 runner，以及 protected + masked 的 CI 變數 `PGPASSWORD`。
 

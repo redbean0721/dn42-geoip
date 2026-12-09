@@ -3,7 +3,8 @@ from datetime import UTC, datetime
 from ipaddress import ip_network
 
 from dn42_geoip.db import RegistryMeta
-from dn42_geoip.output import write_geofeed
+from dn42_geoip.nexttrace import NextTraceRow
+from dn42_geoip.output import write_geofeed, write_nexttrace
 from dn42_geoip.resolve import GeofeedRow
 
 
@@ -23,5 +24,24 @@ def test_write_geofeed() -> None:
         "172.20.0.0/28,TW,TW-TPE,Taipei,",
         '172.20.0.16/28,US,US-CA,"San Jose, CA",',
         "fd00::/48,,,,",
+        "",
+    ]
+
+
+def test_write_nexttrace() -> None:
+    meta = RegistryMeta(1, "abc123", None, datetime(2026, 12, 1, tzinfo=UTC), 100)
+    rows = [
+        NextTraceRow(
+            GeofeedRow(ip_network("172.20.0.0/28"), "TW", "TW-TPE", "Taipei"),
+            "4242420001;4242420002",
+            "A-MNT;B-MNT",
+        ),
+        NextTraceRow(GeofeedRow(ip_network("fd00::/48"), "JP"), "", ""),
+    ]
+    out = io.StringIO(newline="")
+    write_nexttrace(out, rows, meta)
+    assert out.getvalue().split("\r\n")[2:] == [
+        "172.20.0.0/28,TW,TW-TPE,Taipei,4242420001;4242420002,A-MNT;B-MNT",
+        "fd00::/48,JP,,,,",
         "",
     ]
