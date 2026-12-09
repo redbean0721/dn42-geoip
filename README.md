@@ -25,7 +25,7 @@ flowchart TD
     FILTER["<b>過濾</b><br/>RFC 9632<br/>丟棄 inetnum 範圍外的行<br/>更具體的 inetnum 優先"]
     PREV["<b>上次的 feeds.json</b><br/>抓不到時沿用<br/>最多 7 天"]
     COUNTRY["<b>country:</b><br/>沒有 geofeed 或抓不到<br/>只有一個值才使用"]
-    MERGE["<b>合併</b><br/>同網段以 country: 為準"]
+    MERGE["<b>合併</b><br/>同網段以 country: 為準<br/>沒有位置的網段輸出空白行"]
     OUT["<b>geofeed.csv</b>"]
     NT["<b>geofeed_nt.csv</b><br/>加上 route 的 origin<br/>和 inetnum 的 mnt-by"]
 
@@ -42,8 +42,8 @@ flowchart TD
 
 1. **geofeed**：`geofeed:` 屬性；沒有的話，取 `remarks:` 裡開頭是 `Geofeed` 那一行的第一個 URL。
 2. **上次抓到的 geofeed**：這次抓不到時，沿用上次成功抓到的內容，最多 7 天。仍然會依目前的 inetnum 重新過濾。
-3. **`country:`**：沒有 geofeed，或抓不到也沒有可用的舊資料時使用。有多個值的網段（多半是 anycast）不輸出。
-4. 都沒有就不輸出。
+3. **`country:`**：沒有 geofeed，或抓不到也沒有可用的舊資料時使用。只有一個值時才使用；有多個值的網段多半是 anycast，挑任何一個都不對。
+4. **空白**：以上都沒有時，輸出只有網段的一行（例如 `172.20.51.96/27,,,,`），表示沒有位置資訊；NextTrace 格式仍然會有 ASN 和 mnt-by。以下情況不輸出：DN42-MNT 維護的分配區塊（例如 `172.20.0.0/14`、`0.0.0.0/0`），以及上層已經有位置資料的網段（查詢時會套用上層的位置）。
 
 依 [RFC 9632](https://www.rfc-editor.org/rfc/rfc9632)：
 

@@ -3,6 +3,7 @@ from ipaddress import ip_network
 from dn42_geoip.db import Inetnum
 from dn42_geoip.resolve import (
     GeofeedRow,
+    blank_rows,
     country_rows,
     filter_rows,
     geofeed_url,
@@ -16,8 +17,11 @@ def inetnum(
     country: list[str] | None = None,
     geofeed: list[str] | None = None,
     remarks: list[str] | None = None,
+    mnt_by: list[str] | None = None,
 ) -> Inetnum:
-    return Inetnum(ip_network(prefix), prefix, country or [], geofeed or [], remarks or [])
+    return Inetnum(
+        ip_network(prefix), prefix, country or [], geofeed or [], remarks or [], mnt_by or []
+    )
 
 
 def row(prefix: str, country: str = "TW") -> GeofeedRow:
@@ -145,3 +149,35 @@ def test_parse_geofeed_drops_all_duplicates() -> None:
         (3, "duplicate prefix"),
         (5, "duplicate prefix"),
     ]
+
+
+def test_blank_rows() -> None:
+    feed = "https://a.dn42/geofeed.csv"
+    nets = [
+        inetnum("172.20.0.0/14", mnt_by=["DN42-MNT"]),
+        inetnum("172.20.51.96/27", mnt_by=["JERRY-MNT"]),
+        inetnum("172.20.51.128/27", country=["CN", "US"]),
+        inetnum("172.20.51.160/27", geofeed=["https://down.dn42/geofeed.csv"]),
+        inetnum("172.20.51.192/27", country=["Taiwan"]),
+        inetnum("172.22.254.0/24", country=["DE"]),
+        inetnum("172.22.254.64/27"),
+        inetnum("172.23.0.0/24", geofeed=[feed]),
+        inetnum("172.23.0.64/27"),
+        inetnum("172.21.0.0/27", country=["TW"]),
+        inetnum("fd00::/48"),
+    ]
+    assert blank_rows(nets, {feed}) == [
+        row("172.20.51.96/27", ""),
+        row("172.20.51.128/27", ""),
+        row("172.20.51.160/27", ""),
+        row("172.20.51.192/27", ""),
+        row("fd00::/48", ""),
+    ]
+
+
+def test_merge_blank_has_lowest_priority() -> None:
+    assert merge(
+        [row("172.20.0.0/27", "TW")],
+        [row("172.20.0.32/27", "JP")],
+        [row("172.20.0.0/27", ""), row("172.20.0.32/27", ""), row("172.20.0.64/27", "")],
+    ) == [row("172.20.0.0/27", "TW"), row("172.20.0.32/27", "JP"), row("172.20.0.64/27", "")]

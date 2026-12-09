@@ -6,6 +6,7 @@ from .fetch import FetchResult
 from .resolve import (
     GeofeedRow,
     ParseError,
+    blank_rows,
     country_rows,
     filter_rows,
     geofeed_url,
@@ -52,5 +53,6 @@ def build(inetnums: Iterable[Inetnum], results: Mapping[str, FetchResult]) -> Bu
         feeds[url].used += len(kept)
         geofeed.extend(kept)
 
-    rows = merge(geofeed, country_rows(inetnums, parsed.keys()))
+    fetched = parsed.keys()
+    rows = merge(geofeed, country_rows(inetnums, fetched), blank_rows(inetnums, fetched))
     return BuildResult(rows, sorted(feeds.values(), key=lambda f: f.url))

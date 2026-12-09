@@ -1,13 +1,15 @@
 import csv
 import re
 from collections import Counter
-from collections.abc import Container, Iterable
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass
 from ipaddress import IPv4Network, IPv6Network, ip_network
 
 from .db import Inetnum
 
 Network = IPv4Network | IPv6Network
+
+REGISTRY_MNT = "DN42-MNT"
 
 _URL = re.compile(r"https?://\S+")
 _COUNTRY = re.compile(r"[A-Z]{2}")
@@ -96,21 +98,61 @@ def filter_rows(
     ]
 
 
+def most_specific[T](prefix: Network, table: Mapping[Network, T]) -> T | None:
+    for length in range(prefix.prefixlen, -1, -1):
+        found = table.get(prefix.supernet(new_prefix=length))
+        if found is not None:
+            return found
+    return None
+
+
+def _country(inetnum: Inetnum) -> str | None:
+    if len(inetnum.country) != 1:
+        return None
+    country = inetnum.country[0].strip().upper()
+    return country if _COUNTRY.fullmatch(country) else None
+
+
+def _located(inetnum: Inetnum, fetched: Container[str]) -> bool:
+    return geofeed_url(inetnum) in fetched or _country(inetnum) is not None
+
+
 def country_rows(inetnums: Iterable[Inetnum], fetched: Container[str]) -> list[GeofeedRow]:
     rows = []
     for inetnum in inetnums:
-        if geofeed_url(inetnum) in fetched or len(inetnum.country) != 1:
+        if geofeed_url(inetnum) in fetched:
             continue
-        country = inetnum.country[0].strip().upper()
-        if _COUNTRY.fullmatch(country):
+        country = _country(inetnum)
+        if country is not None:
             rows.append(GeofeedRow(inetnum.prefix, country))
     return rows
 
 
-def merge(geofeed: Iterable[GeofeedRow], country: Iterable[GeofeedRow]) -> list[GeofeedRow]:
+def blank_rows(inetnums: Iterable[Inetnum], fetched: Container[str]) -> list[GeofeedRow]:
+    inetnums = list(inetnums)
+    located = {n.prefix: n for n in inetnums if _located(n, fetched)}
+    rows = []
+    for inetnum in inetnums:
+        if inetnum.prefix in located or REGISTRY_MNT in inetnum.mnt_by:
+            continue
+        if inetnum.prefix.prefixlen > 0:
+            parent = most_specific(inetnum.prefix.supernet(), located)
+            if parent is not None:
+                continue
+        rows.append(GeofeedRow(inetnum.prefix, ""))
+    return rows
+
+
+def merge(
+    geofeed: Iterable[GeofeedRow],
+    country: Iterable[GeofeedRow],
+    blank: Iterable[GeofeedRow] = (),
+) -> list[GeofeedRow]:
     merged: dict[Network, GeofeedRow] = {}
     for row in geofeed:
         merged.setdefault(row.prefix, row)
     for row in country:
         merged[row.prefix] = row
+    for row in blank:
+        merged.setdefault(row.prefix, row)
     return sorted(merged.values(), key=lambda r: (r.prefix.version, r.prefix))
