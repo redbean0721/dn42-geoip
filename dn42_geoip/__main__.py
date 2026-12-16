@@ -12,6 +12,7 @@ from .db import connect, read_inetnums, read_meta, read_routes
 from .fetch import fetch_all
 from .nexttrace import nexttrace_rows
 from .output import write_geofeed, write_nexttrace
+from .overrides import OverridesError, load_overrides
 from .resolve import geofeed_url
 
 log = logging.getLogger("dn42_geoip")
@@ -28,6 +29,7 @@ def main() -> None:
     )
     parser.add_argument("--feeds-out", type=Path, help="save fetched geofeeds here")
     parser.add_argument("--nt-output", type=Path, help="also write NextTrace format here")
+    parser.add_argument("--overrides", type=Path, help="manual rows that replace generated ones")
     args = parser.parse_args()
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
@@ -35,6 +37,15 @@ def main() -> None:
         stream=sys.stderr,
     )
     logging.getLogger("httpx2").setLevel(logging.WARNING)
+
+    overrides = []
+    if args.overrides:
+        try:
+            overrides = load_overrides(args.overrides)
+        except OverridesError as e:
+            for error in e.errors:
+                log.error("%s:%d %s: %s", args.overrides, error.line, error.reason, error.text)
+            sys.exit(1)
 
     settings = Settings()
     with connect(settings.database_url.get_secret_value()) as conn:
@@ -49,7 +60,7 @@ def main() -> None:
     results = asyncio.run(fetch_all(urls))
     previous = load_feeds(args.previous_feeds) if args.previous_feeds else {}
     used, cache, stale = with_previous(results, previous, datetime.now(UTC))
-    result = build(inetnums, used)
+    result = build(inetnums, used, overrides)
 
     for feed in result.feeds:
         fetch_error = results[feed.url].error
@@ -71,10 +82,11 @@ def main() -> None:
 
     fetched = sum(1 for r in results.values() if r.text is not None)
     log.info(
-        "%d/%d geofeeds fetched, %d reused, %d entries",
+        "%d/%d geofeeds fetched, %d reused, %d overrides, %d entries",
         fetched,
         len(results),
         len(stale),
+        len(overrides),
         len(result.rows),
     )
     if fetched < len(results) * MIN_FETCHED_RATIO:

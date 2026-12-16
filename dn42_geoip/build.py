@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 
 from .db import Inetnum
 from .fetch import FetchResult
+from .overrides import apply_overrides
 from .resolve import (
     GeofeedRow,
     ParseError,
@@ -30,7 +31,11 @@ class BuildResult:
     feeds: list[FeedReport]
 
 
-def build(inetnums: Iterable[Inetnum], results: Mapping[str, FetchResult]) -> BuildResult:
+def build(
+    inetnums: Iterable[Inetnum],
+    results: Mapping[str, FetchResult],
+    overrides: Iterable[GeofeedRow] = (),
+) -> BuildResult:
     inetnums = list(inetnums)
     referenced = [(n, url) for n in inetnums if (url := geofeed_url(n)) is not None]
     geofeed_prefixes = [n.prefix for n, _ in referenced]
@@ -55,4 +60,5 @@ def build(inetnums: Iterable[Inetnum], results: Mapping[str, FetchResult]) -> Bu
 
     fetched = parsed.keys()
     rows = merge(geofeed, country_rows(inetnums, fetched), blank_rows(inetnums, fetched))
+    rows = apply_overrides(rows, overrides)
     return BuildResult(rows, sorted(feeds.values(), key=lambda f: f.url))

@@ -26,20 +26,23 @@ flowchart TD
     PREV["<b>上次的 feeds.json</b><br/>抓不到時沿用<br/>最多 7 天"]
     COUNTRY["<b>country:</b><br/>沒有 geofeed 或抓不到<br/>只有一個值才使用"]
     MERGE["<b>合併</b><br/>同網段以 country: 為準<br/>沒有位置的網段輸出空白行"]
+    MANUAL["<b>overrides.csv</b><br/>手動修正<br/>整段取代"]
     OUT["<b>geofeed.csv</b>"]
     NT["<b>geofeed_nt.csv</b><br/>加上 route 的 origin<br/>和 inetnum 的 mnt-by"]
 
     DB --> URL --> FETCH --> PARSE --> FILTER --> MERGE
     PREV --> PARSE
     DB --> COUNTRY --> MERGE
-    MERGE --> OUT
-    MERGE --> NT
+    MERGE --> MANUAL
+    MANUAL --> OUT
+    MANUAL --> NT
 ```
 
 ## 規則
 
 每個網段依序使用：
 
+0. **手動修正**：`overrides.csv` 裡的行優先於下面所有來源，而且整段以它為準，範圍內原本更小的網段也一併移除。格式同 RFC 8805，可以寫空白行清掉位置。格式錯誤或網段重複時，回傳錯誤碼 1。
 1. **geofeed**：`geofeed:` 屬性；沒有的話，取 `remarks:` 裡開頭是 `Geofeed` 那一行的第一個 URL。
 2. **上次抓到的 geofeed**：這次抓不到時，沿用上次成功抓到的內容，最多 7 天。仍然會依目前的 inetnum 重新過濾。
 3. **`country:`**：沒有 geofeed，或抓不到也沒有可用的舊資料時使用。只有一個值時才使用；有多個值的網段多半是 anycast，挑任何一個都不對。
@@ -68,7 +71,7 @@ flowchart TD
 
 ```sh
 uv sync
-uv run python -m dn42_geoip -o geofeed.csv --nt-output geofeed_nt.csv   # -v 逐行列出格式錯誤
+uv run python -m dn42_geoip -o geofeed.csv --nt-output geofeed_nt.csv --overrides overrides.csv   # -v 逐行列出格式錯誤
 ```
 
 資料庫連線用 `DATABASE_URL`（環境變數或 `.env`）；留空時使用 libpq 的 `PGHOST`、`PGUSER`、`PGPASSWORD` 等環境變數。只需要 `registry` schema 的唯讀權限，程式會檢查 `registry.meta.schema_version`。表結構見 [dn42-autopeer](https://github.com/redbean0721/dn42-autopeer) 的 `registry-sync/README.md`。

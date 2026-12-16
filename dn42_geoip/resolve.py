@@ -79,7 +79,7 @@ def parse_geofeed(text: str) -> tuple[list[GeofeedRow], list[ParseError]]:
     return rows, errors
 
 
-def _within(inner: Network, outer: Network) -> bool:
+def within(inner: Network, outer: Network) -> bool:
     if isinstance(inner, IPv4Network) and isinstance(outer, IPv4Network):
         return inner.subnet_of(outer)
     if isinstance(inner, IPv6Network) and isinstance(outer, IPv6Network):
@@ -90,11 +90,11 @@ def _within(inner: Network, outer: Network) -> bool:
 def filter_rows(
     owner: Network, rows: Iterable[GeofeedRow], geofeed_prefixes: Iterable[Network]
 ) -> list[GeofeedRow]:
-    more_specific = [p for p in geofeed_prefixes if p != owner and _within(p, owner)]
+    more_specific = [p for p in geofeed_prefixes if p != owner and within(p, owner)]
     return [
         row
         for row in rows
-        if _within(row.prefix, owner) and not any(_within(row.prefix, p) for p in more_specific)
+        if within(row.prefix, owner) and not any(within(row.prefix, p) for p in more_specific)
     ]
 
 
