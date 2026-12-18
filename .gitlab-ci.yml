@@ -31,10 +31,11 @@ generate:
   script:
     - uv sync --locked --no-dev
     - uv run --no-sync python ci/download_previous.py feeds.json
-    - uv run --no-sync python -m dn42_geoip -o geofeed.csv --nt-output geofeed_nt.csv --overrides overrides.csv --previous-feeds feeds.json --feeds-out feeds.json
+    - mkdir -p public && cp pages/index.html public/
+    - uv run --no-sync python -m dn42_geoip -o public/geofeed.csv --nt-output public/geofeed_nt.csv --overrides overrides.csv --previous-feeds feeds.json --feeds-out feeds.json
+  pages: true
   artifacts:
     paths:
-      - geofeed.csv
-      - geofeed_nt.csv
+      - public/
       - feeds.json
     expire_in: 30 days

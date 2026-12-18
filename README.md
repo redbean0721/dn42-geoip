@@ -81,7 +81,7 @@ uv run python -m dn42_geoip -o geofeed.csv --nt-output geofeed_nt.csv --override
 | job | 內容 | 觸發 |
 |---|---|---|
 | `test` | ruff、mypy、pytest | 每次 push |
-| `generate` | 產生 `geofeed.csv`、`geofeed_nt.csv` 和 `feeds.json`，存成 artifact（保留 30 天） | 每日 03:00（Asia/Taipei）排程，或在 `main` 上手動 Run pipeline |
+| `generate` | 產生 `geofeed.csv`、`geofeed_nt.csv` 和 `feeds.json`，存成 artifact（保留 30 天）；兩個 CSV 和 `pages/index.html` 部署到 GitLab Pages | 每日 03:00（Asia/Taipei）排程，或在 `main` 上手動 Run pipeline |
 
 `generate` 開始時會用 `CI_JOB_TOKEN` 下載上一次成功的 `feeds.json`（`ci/download_previous.py`），下載失敗就當作沒有舊資料。它需要能連到資料庫和 dn42 的 runner，以及 protected + masked 的 CI 變數 `PGPASSWORD`。
 
