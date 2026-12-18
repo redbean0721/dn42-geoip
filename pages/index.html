@@ -4,6 +4,16 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>dn42 geofeed</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 72rem; padding: 0 1rem; }
+      nav button { margin-right: 0.5rem; }
+      nav button[aria-pressed="true"] { font-weight: bold; }
+      #search { margin: 1rem 0 0.5rem; padding: 0.3rem; width: 20rem; max-width: 100%; }
+      #meta { color: #666; font-size: 0.9rem; white-space: pre-line; }
+      table { border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 0.9rem; margin-top: 0.5rem; }
+      th, td { border-bottom: 1px solid #ddd; padding: 0.2rem 0.8rem 0.2rem 0; text-align: left; }
+      th { position: sticky; top: 0; background: #fff; }
+    </style>
   </head>
   <body>
     <h1>dn42 geofeed</h1>
@@ -12,5 +22,129 @@
       <li><a href="geofeed.csv">geofeed.csv</a> (RFC 8805)</li>
       <li><a href="geofeed_nt.csv">geofeed_nt.csv</a> (NextTrace, with ASN and mnt-by)</li>
     </ul>
+
+    <nav>
+      <button type="button" data-file="geofeed.csv">View geofeed.csv</button>
+      <button type="button" data-file="geofeed_nt.csv">View geofeed_nt.csv</button>
+    </nav>
+    <input id="search" type="search" placeholder="Filter by prefix, country, ASN, mnt-by..." hidden>
+    <div id="meta"></div>
+    <div id="tables"></div>
+
+    <script>
+      const COLUMNS = {
+        "geofeed.csv": ["prefix", "country", "region", "city", "postal code"],
+        "geofeed_nt.csv": ["prefix", "country", "region", "city", "asn", "mnt-by"],
+      };
+
+      const search = document.getElementById("search");
+      const meta = document.getElementById("meta");
+      const tables = document.getElementById("tables");
+      const loaded = new Map();
+      let current = null;
+
+      function parseLine(line) {
+        const fields = [];
+        let field = "";
+        let quoted = false;
+        for (let i = 0; i < line.length; i++) {
+          const c = line[i];
+          if (quoted) {
+            if (c === '"' && line[i + 1] === '"') { field += '"'; i++; }
+            else if (c === '"') quoted = false;
+            else field += c;
+          } else if (c === '"') quoted = true;
+          else if (c === ",") { fields.push(field); field = ""; }
+          else field += c;
+        }
+        fields.push(field);
+        return fields;
+      }
+
+      function cell(tag, text) {
+        const el = document.createElement(tag);
+        el.textContent = text;
+        return el;
+      }
+
+      async function load(file) {
+        const response = await fetch(file, { cache: "no-cache" });
+        if (!response.ok) throw new Error(`Failed to load ${file}: HTTP ${response.status}`);
+        const table = document.createElement("table");
+        const header = table.createTHead().insertRow();
+        for (const name of COLUMNS[file]) header.append(cell("th", name));
+        const body = table.createTBody();
+        const comments = [];
+        const rows = [];
+        for (const line of (await response.text()).split(/\r?\n/)) {
+          if (!line) continue;
+          if (line.startsWith("#")) {
+            comments.push(line.replace(/,+$/, ""));
+            continue;
+          }
+          const tr = document.createElement("tr");
+          for (const field of parseLine(line)) tr.append(cell("td", field));
+          rows.push({ tr, text: line.toLowerCase() });
+          body.append(tr);
+        }
+        comments.push(`${rows.length} entries`);
+        table.hidden = true;
+        tables.append(table);
+        return { table, rows, meta: comments.join("\n") };
+      }
+
+      function selected() {
+        return document.querySelector("nav button[aria-pressed='true']")?.dataset.file;
+      }
+
+      function select(file) {
+        for (const button of document.querySelectorAll("nav button")) {
+          const pressed = button.dataset.file === file;
+          button.setAttribute("aria-pressed", pressed);
+          button.textContent = `${pressed ? "Close" : "View"} ${button.dataset.file}`;
+        }
+        if (current) current.table.hidden = true;
+        current = null;
+      }
+
+      async function show(file) {
+        if (selected() === file) {
+          select(null);
+          meta.textContent = "";
+          search.hidden = true;
+          return;
+        }
+        select(file);
+        if (!loaded.has(file)) {
+          meta.textContent = "Loading...";
+          loaded.set(file, load(file));
+        }
+        let view;
+        try {
+          view = await loaded.get(file);
+        } catch (error) {
+          loaded.delete(file);
+          meta.textContent = error.message;
+          return;
+        }
+        if (selected() !== file) return;
+        current = view;
+        meta.textContent = view.meta;
+        view.table.hidden = false;
+        search.hidden = false;
+        filter();
+      }
+
+      function filter() {
+        if (!current) return;
+        const query = search.value.trim().toLowerCase();
+        for (const row of current.rows) row.tr.hidden = query !== "" && !row.text.includes(query);
+      }
+
+      for (const button of document.querySelectorAll("nav button")) {
+        button.addEventListener("click", () => show(button.dataset.file));
+      }
+      search.addEventListener("input", filter);
+    </script>
   </body>
 </html>
